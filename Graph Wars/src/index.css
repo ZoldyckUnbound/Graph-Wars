@@ -1,0 +1,220 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Archivo Black", "Chakra Petch", sans-serif;
+  --font-ui: "Chakra Petch", "Archivo Black", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-ink-900: #060d16;
+  --color-ink-800: #0a1622;
+  --color-ink-700: #102234;
+  --color-ink-600: #17304a;
+  --color-ink-500: #23445f;
+  --color-paper: #fbfbf6;
+  --color-cobalt: #2f6bff;
+  --color-ember: #ff7a1a;
+  --color-rose: #ff2e63;
+  --color-lime: #93e02f;
+  --color-aqua: #17c3e8;
+  --color-gold: #ffd23f;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #060d16;
+  color: #eaf2fb;
+  font-family: var(--font-ui);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: #ffd23f;
+  color: #060d16;
+}
+
+/* ---------- structural bits ---------- */
+.clip-tag {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+}
+.clip-panel {
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+}
+.clip-btn {
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+.grid-paper {
+  background-image:
+    linear-gradient(rgba(120, 180, 255, 0.09) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 180, 255, 0.09) 1px, transparent 1px),
+    linear-gradient(rgba(120, 180, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 180, 255, 0.045) 1px, transparent 1px);
+  background-size:
+    96px 96px,
+    96px 96px,
+    24px 24px,
+    24px 24px;
+}
+
+.vignette::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(3, 8, 14, 0.75) 100%);
+}
+
+.text-outline {
+  -webkit-text-stroke: 2px #060d16;
+  paint-order: stroke fill;
+}
+
+/* ---------- animations ---------- */
+@keyframes gw-pop {
+  0% {
+    transform: scale(0.86) translateY(10px);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.03) translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+.anim-pop {
+  animation: gw-pop 0.34s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+@keyframes gw-slide-in {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+.anim-slide {
+  animation: gw-slide-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes gw-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-7px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+.anim-shake {
+  animation: gw-shake 0.36s ease-in-out both;
+}
+
+@keyframes gw-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+.anim-blink {
+  animation: gw-blink 0.9s steps(2, end) infinite;
+}
+
+@keyframes gw-sweep {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(210%);
+  }
+}
+.anim-sweep {
+  animation: gw-sweep 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes gw-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+.anim-float {
+  animation: gw-float 3.2s ease-in-out infinite;
+}
+
+@keyframes gw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.anim-spin-slow {
+  animation: gw-spin 9s linear infinite;
+}
+
+@keyframes gw-rise {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.anim-rise {
+  animation: gw-rise 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes gw-stamp {
+  0% {
+    transform: scale(2.6) rotate(-9deg);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(0.94) rotate(-3deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-3deg);
+  }
+}
+.anim-stamp {
+  animation: gw-stamp 0.5s cubic-bezier(0.2, 1.3, 0.35, 1) both;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: rgba(120, 180, 255, 0.35);
+}
