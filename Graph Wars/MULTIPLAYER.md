@@ -19,6 +19,16 @@ You can also host only the frontend on EdgeOne Pages, but keep the Worker deploy
 
 The Worker uses a single global queue: one player waits; player two starts the 30-second lobby timer; up to eight are included; players who arrive after the lobby fills wait for the next match. Empty seats are generated as bots at match start. Arrivals during a running match are spectators and are promoted into the next lobby after the match finishes. Closing a participant's connection broadcasts a disconnect elimination. The browser relays votes and turn submissions between match participants; the existing offline game continues to run unchanged.
 
+## Usage and free-tier monitoring
+
+This project uses Cloudflare Workers, a SQLite-backed Durable Object, and Workers Static Assets. Workers Free currently includes up to 100,000 Worker requests per day; Durable Objects have their own free limits (including 100,000 requests per day and 13,000 GB-seconds per day). Static asset requests are free. For Durable Object WebSockets, incoming messages are discounted 20:1 for compute billing (100 incoming messages count as five requests for billing). Limits and plan details can change, so check Cloudflare's [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) pages.
+
+To inspect usage, open Cloudflare Dashboard → **Workers & Pages** → `graph-wars-multiplayer` → **Metrics** for Worker requests/errors. For the room's Durable Object, open **Durable Objects** → its namespace → **Metrics**. On a Paid account, also check the **Billable Usage** section. Free-plan quota exhaustion typically makes further operations fail until the daily reset; a Paid plan has different billing rules.
+
+## Standalone HTML file
+
+`npm run build:html` creates a bundled `dist/Graph-Wars.html` file (JavaScript and CSS are inlined). You can open it in a browser or a JavaScript-capable HTML viewer for solo play. To use Online Queue from the file, set `VITE_MULTIPLAYER_URL` to the deployed Worker WebSocket URL before building, for example on macOS/Linux: `VITE_MULTIPLAYER_URL=wss://graph-wars-multiplayer.<your-subdomain>.workers.dev/api/room npm run build:html`; in PowerShell: `$env:VITE_MULTIPLAYER_URL='wss://graph-wars-multiplayer.<your-subdomain>.workers.dev/api/room'; npm run build:html`. Some embedded HTML viewers block local storage, JavaScript, or WebSockets; in that case open the file in a regular browser. Without that build variable, local `file://` mode is solo-only.
+
 ## Important notes
 
 - This is a small shared-room implementation intended for friends and prototypes, not a ranked/anti-cheat service. Game simulation currently runs in each browser and relays player actions; network jitter or a tab being suspended can make a client simulation drift. The room server is authoritative for queue/countdown/roster, but not for combat outcomes.

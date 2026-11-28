@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MODES } from "@/game/engine";
 import { MAPS } from "@/game/core";
 
@@ -17,8 +17,15 @@ const EXAMPLES = [
 ];
 
 export default function Menu({ onPlay, onMultiplayer, muted, onToggleMute }: Props) {
-  const [name, setName] = useState("YOU");
+  const [name, setName] = useState(() => {
+    try { return localStorage.getItem("graph-wars-name") || "YOU"; }
+    catch { return "YOU"; }
+  });
   const [tab, setTab] = useState(0);
+
+  useEffect(() => {
+    try { localStorage.setItem("graph-wars-name", name); } catch { /* storage may be unavailable in private or embedded browsers */ }
+  }, [name]);
 
   return (
     <div className="absolute inset-0 z-20 overflow-x-hidden overflow-y-auto lg:overflow-hidden">

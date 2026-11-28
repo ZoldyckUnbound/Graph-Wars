@@ -27,6 +27,7 @@ export default function App() {
   const onlineStartedAtRef = useRef<number | null>(null);
   const serverClockOffsetRef = useRef(0);
   const onlineTickRef = useRef(0);
+  const onlineCatchingUpRef = useRef(false);
   const pendingActionsRef = useRef<Array<{ at: number; actor: number; action: { type: string; value?: string | number; dir?: 1 | -1 } }>>([]);
   const finishedSentRef = useRef(false);
 
@@ -47,10 +48,15 @@ export default function App() {
     onlineMatchRef.current = false;
     onlineStartedAtRef.current = null;
     onlineTickRef.current = 0;
+    onlineCatchingUpRef.current = false;
     pendingActionsRef.current = [];
     setOnline({ phase: "connecting", message: "Connecting to the multiplayer room…" });
     setName(playerName.trim().toUpperCase() || "PLAYER");
     const configured = (import.meta as ImportMeta & { env: { VITE_MULTIPLAYER_URL?: string } }).env.VITE_MULTIPLAYER_URL;
+    if (!configured && location.protocol !== "https:" && location.protocol !== "http:") {
+      setOnline({ phase: "offline", message: "For multiplayer from a standalone HTML file, rebuild with VITE_MULTIPLAYER_URL set to your deployed wss:// Worker URL. Solo play is available without it." });
+      return;
+    }
     const socketUrl = configured || `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/room`;
     let socket: WebSocket;
     try {
@@ -66,7 +72,10 @@ export default function App() {
       let data: { type: string; phase?: string; message?: string; players?: Array<{ id: number; name: string }>; seed?: number; localSlot?: number; spectator?: boolean; startedAt?: number; serverNow?: number; actor?: number; at?: number; action?: { type: string; value?: string | number; dir?: 1 | -1 }; actionLog?: Array<{ at: number; actor: number; action: { type: string; value?: string | number; dir?: 1 | -1 } }>; countdownEndsAt?: number };
       try { data = JSON.parse(String(event.data)); } catch { return; }
       if (data.type === "status") {
-        setOnline({ phase: data.phase ?? "waiting", message: data.message ?? "Connected.", countdownEndsAt: data.countdownEndsAt, players: typeof data.players === "number" ? data.players : undefined });
+        setOnline(() => {
+          const phase = onlineCatchingUpRef.current && (data.phase === "playing" || data.phase === "spectating") ? "syncing" : (data.phase ?? "waiting");
+          return { phase, message: phase === "syncing" ? "Catching up to the live match…" : (data.message ?? "Connected."), countdownEndsAt: data.countdownEndsAt, players: typeof data.players === "number" ? data.players : undefined };
+        });
       } else if (data.type === "match-start" && data.players && typeof data.seed === "number") {
         const localSlot = data.spectator ? -1 : (data.localSlot ?? -1);
         onlineSlotRef.current = localSlot;
@@ -74,11 +83,14 @@ export default function App() {
         onlineStartedAtRef.current = data.startedAt ?? Date.now();
         serverClockOffsetRef.current = (data.serverNow ?? Date.now()) - Date.now();
         onlineTickRef.current = 0;
+        const startLag = Math.max(0, (data.serverNow ?? Date.now()) - onlineStartedAtRef.current);
+        onlineCatchingUpRef.current = startLag > 750;
         finishedSentRef.current = false;
         const g = gameRef.current!;
         g.startOnlineMatch(data.players, localSlot, data.seed);
         pendingActionsRef.current = [...(data.actionLog ?? [])].sort((a, b) => a.at - b.at);
-        setOnline({ phase: data.spectator ? "spectating" : "playing", message: data.spectator ? "Match in progress — spectating until the next match." : "Online match started." });
+        const phase = localSlot < 0 ? "spectating" : "playing";
+        setOnline({ phase: onlineCatchingUpRef.current ? "syncing" : phase, message: onlineCatchingUpRef.current ? "Catching up to the live match…" : (phase === "spectating" ? "Match in progress — spectating until the next match." : "Online match started.") });
       } else if (data.type === "action" && typeof data.actor === "number" && data.action) {
         const event = { at: data.at ?? 0, actor: data.actor, action: data.action };
         const pending = pendingActionsRef.current;
@@ -103,6 +115,7 @@ export default function App() {
     onlineMatchRef.current = false;
     onlineStartedAtRef.current = null;
     onlineTickRef.current = 0;
+    onlineCatchingUpRef.current = false;
     pendingActionsRef.current = [];
     setOnline(null);
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
@@ -149,6 +162,10 @@ export default function App() {
       if (onlineClocked) {
         const serverNow = Date.now() + serverClockOffsetRef.current;
         const targetTick = Math.max(0, Math.floor((serverNow - onlineStartedAtRef.current!) / 25));
+        if (!onlineCatchingUpRef.current && targetTick - onlineTickRef.current > 80) {
+          onlineCatchingUpRef.current = true;
+          setOnline({ phase: "syncing", message: "Catching up to the live match…" });
+        }
         let steps = 0;
         while (onlineTickRef.current < targetTick && steps < 120) {
           const nextTime = (onlineTickRef.current + 1) * 25;
@@ -161,13 +178,21 @@ export default function App() {
           onlineTickRef.current++;
           steps++;
         }
+        if (onlineCatchingUpRef.current && onlineTickRef.current >= targetTick) {
+          onlineCatchingUpRef.current = false;
+          const phase = onlineSlotRef.current < 0 ? "spectating" : "playing";
+          setOnline({ phase, message: phase === "spectating" ? "Live match — spectating until the next match." : "Online match started." });
+          setSnap(g.snapshot());
+        }
       } else {
         g.update(dt);
       }
-      if (g.phase === "menu") drawMenuBackdrop(canvas, g.time);
+      if (onlineCatchingUpRef.current) {
+        // Reconstruct a late spectator's local simulation off-screen; reveal it only at live time.
+      } else if (g.phase === "menu") drawMenuBackdrop(canvas, g.time);
       else renderer.draw(g, Math.min(dt, 0.05));
       acc += dt;
-      if (acc >= 0.07) { acc = 0; setSnap(g.snapshot()); }
+      if (!onlineCatchingUpRef.current && acc >= 0.07) { acc = 0; setSnap(g.snapshot()); }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -392,6 +417,15 @@ export default function App() {
               {typeof online.players === "number" && <div className="mt-1 font-mono text-[10px] tracking-widest text-white/35">LOBBY {online.players}/8 · MORE PLAYERS CAN JOIN BEFORE THE TIMER ENDS</div>}
             </div>
             <button onClick={leaveOnline} className="border border-white/20 px-3 py-1.5 font-mono text-[10px] tracking-widest text-white/55 hover:border-rose/60 hover:text-rose">CANCEL</button>
+          </div>
+        </div>
+      )}
+      {online?.phase === "syncing" && (
+        <div className="pointer-events-auto absolute inset-0 z-50 flex items-center justify-center bg-ink-900/90 px-5 text-center backdrop-blur-sm">
+          <div className="border border-aqua/35 bg-ink-800/95 px-8 py-7 shadow-2xl">
+            <div className="font-mono text-[10px] tracking-[0.35em] text-aqua">LIVE MATCH SYNC</div>
+            <div className="mt-3 font-display text-3xl text-paper">CATCHING UP…</div>
+            <p className="mt-2 max-w-sm font-mono text-xs leading-relaxed text-white/55">Rebuilding the current match state. The replay is hidden; you’ll appear at the live moment when it finishes.</p>
           </div>
         </div>
       )}

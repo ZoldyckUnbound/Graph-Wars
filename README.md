@@ -11,4 +11,4 @@ The game project is in [`Graph Wars/`](Graph%20Wars/). Multiplayer can be tried 
 
 This starts both the local matchmaking Worker and the website together. It is for testing on the same computer/network; it does not publish the site to the internet.
 
-To publish a public link with Cloudflare, run `npx wrangler login` once and then `npm run worker:deploy` from `Graph Wars`. That command builds the game and deploys the site and matchmaking service together; Wrangler prints the public URL. Full details are in [`Graph Wars/MULTIPLAYER.md`](Graph%20Wars/MULTIPLAYER.md).
+To publish a public link with Cloudflare, run `npx wrangler login` once and then `npm run worker:deploy` from `Graph Wars`. That command builds the game and deploys the site and matchmaking service together; Wrangler prints the public URL. To export a single bundled HTML file, run `npm run build:html`; it writes `dist/Graph-Wars.html`. Full details are in [`Graph Wars/MULTIPLAYER.md`](Graph%20Wars/MULTIPLAYER.md).
