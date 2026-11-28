@@ -7,9 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "worker:dev": "wrangler dev",
-    "worker:deploy": "wrangler deploy",
-    "multiplayer": "node tools/run-multiplayer.mjs"
+    "worker:dev": "npm run build && wrangler dev",
+    "worker:deploy": "npm run build && wrangler deploy",
+    "multiplayer": "npm run build && node tools/run-multiplayer.mjs"
   },
   "dependencies": {
     "clsx": "2.1.1",

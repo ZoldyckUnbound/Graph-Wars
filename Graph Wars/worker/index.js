@@ -5,10 +5,12 @@ const cleanName = (value) => String(value || "PLAYER").replace(/[<>\u0000-\u001f
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname !== "/api/room") return new Response("Graph Wars multiplayer service", { status: 200 });
-    if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket upgrade required", { status: 426 });
-    const id = env.ROOM.idFromName("global-matchmaking-room");
-    return env.ROOM.get(id).fetch(request);
+    if (url.pathname === "/api/room") {
+      if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket upgrade required", { status: 426 });
+      const id = env.ROOM.idFromName("global-matchmaking-room");
+      return env.ROOM.get(id).fetch(request);
+    }
+    return env.ASSETS.fetch(request);
   },
 };
 
