@@ -52,6 +52,7 @@ export interface P {
   id: number; name: string; color: string; isHuman: boolean; tier: number;
   x: number; y: number; vx: number; vy: number;
   alive: boolean;
+  disconnected?: boolean;
   locked: boolean; skipped: boolean; lockOrder: number;
   src: string; dir: 1 | -1; attack: Attack | null; family: FamilyId | null;
   decideAt: number; willLock: boolean; planAt: number; planned: { src: string; dir: 1 | -1 } | null;
@@ -115,6 +116,12 @@ export class Game {
   phase: Phase = "menu";
   time = 0;
   rnd = mulberry32((Math.random() * 1e9) | 0);
+  private fxRnd = mulberry32(0);
+  onlineSimulation = false;
+
+  private fxRandom() {
+    return this.onlineSimulation ? this.fxRnd() : this.rnd();
+  }
   view = { w: 1280, h: 760 };
   cameraOffset = { x: 0, y: 0 };
   viewPadding = { top: 76, bottom: 260, left: 20, right: 20 };
@@ -154,6 +161,7 @@ export class Game {
   voteT = 15;
   votes: number[] = [];
   humanVote = -1;
+  private onlineVotes = new Map<number, number>();
   voteResult: { idx: number; label: string; tie: boolean } | null = null;
   voteFlash = 0;
   botVoteAt: number[] = [];
@@ -188,12 +196,12 @@ export class Game {
   startMatch(name: string, seed = (Math.random() * 1e9) | 0) {
     this.quitToMenu();
     this.rnd = mulberry32(seed);
+    this.fxRnd = mulberry32(seed ^ 0x5f3759df);
+    this.onlineSimulation = false;
     const botCount = 5 + Math.floor(this.rnd() * 4); // 5..8
     const bots = makeBots(botCount, this.rnd, 0);
     this.players = [
-      {
-        ...this.blankPlayer(0, name.trim() || "YOU", PLAYER_COLORS[0], false, -1),
-      },
+      { ...this.blankPlayer(0, name.trim() || "YOU", PLAYER_COLORS[0], false, -1) },
       ...bots.map((b, i) => this.blankPlayer(i + 1, b.name, b.color, true, b.tier)),
     ];
     this.humanId = 0;
@@ -211,6 +219,38 @@ export class Game {
     this.humanDir = 1;
     this.humanError = "";
     this.preview = null;
+    this.onlineVotes.clear();
+    this.startVote("map");
+  }
+
+  /** Starts the same game rules with a shared, server-issued roster and seed. */
+  startOnlineMatch(roster: Array<{ name: string }>, localSlot: number, seed: number) {
+    this.quitToMenu();
+    this.rnd = mulberry32(seed);
+    this.fxRnd = mulberry32(seed ^ 0x5f3759df);
+    this.onlineSimulation = true;
+    const realPlayers = roster.slice(0, 8);
+    const bots = makeBots(Math.max(0, 8 - realPlayers.length), this.rnd, 0);
+    this.players = [
+      ...realPlayers.map((player, i) => this.blankPlayer(i, player.name.trim() || `PLAYER ${i + 1}`, PLAYER_COLORS[i % PLAYER_COLORS.length], false, -1)),
+      ...bots.map((bot, i) => this.blankPlayer(realPlayers.length + i, bot.name, bot.color, true, bot.tier)),
+    ];
+    this.humanId = localSlot >= 0 && localSlot < realPlayers.length ? localSlot : -1;
+    this.spectateId = this.players.find((p) => p.alive && p.id !== this.humanId)?.id ?? 0;
+    this.round = 0;
+    this.winner = null;
+    this.matchOver = false;
+    this.beams = [];
+    this.particles = [];
+    this.texts = [];
+    this.notifs = [];
+    this.markers = [];
+    this.world = null;
+    this.humanSrc = "";
+    this.humanDir = 1;
+    this.humanError = "";
+    this.preview = null;
+    this.onlineVotes.clear();
     this.startVote("map");
   }
 
@@ -230,6 +270,7 @@ export class Game {
     this.voteKind = kind;
     this.voteT = 15;
     this.humanVote = -1;
+    this.onlineVotes.clear();
     this.voteResult = null;
     this.voteFlash = 0;
     const n = kind === "map" ? MAPS.length : MODES.length;
@@ -239,12 +280,44 @@ export class Game {
   }
 
   castVote(idx: number) {
+    if (this.humanId < 0) return;
+    this.applyVote(this.humanId, idx);
+    this.humanVote = this.onlineVotes.get(this.humanId) ?? -1;
+  }
+
+  /** Apply another connected player's input to this deterministic client simulation. */
+  applyOnlineAction(playerId: number, action: { type: string; value?: string | number; dir?: 1 | -1 }) {
+    const player = this.players[playerId];
+    if (!player || !player.alive) return;
+    if (action.type === "vote") {
+      this.applyVote(playerId, Number(action.value));
+      return;
+    }
+    if (action.type === "lock" && typeof action.value === "string" && (action.dir === 1 || action.dir === -1)) {
+      this.applyLock(player, action.value.slice(0, 1024), action.dir);
+    } else if (action.type === "unlock" && this.phase === "setup" && player.locked) {
+      player.locked = false; player.lockOrder = -1; player.attack = null;
+    } else if (action.type === "skip" && this.phase === "setup" && !player.locked) {
+      player.skipped = true;
+    } else if (action.type === "disconnect") {
+      player.alive = false;
+      player.disconnected = true;
+      player.locked = false;
+      player.skipped = true;
+      player.deathT = this.time;
+      this.pushNotif(`${player.name.toUpperCase()} DISCONNECTED`, "ELIMINATED FROM THE MATCH", "bad");
+    }
+  }
+
+  private applyVote(playerId: number, idx: number) {
     if ((this.phase !== "votemap" && this.phase !== "votemode") || this.voteResult
       || !Number.isInteger(idx) || idx < 0 || idx >= this.votes.length) return;
-    if (this.humanVote === idx) return;
-    if (this.humanVote >= 0) this.votes[this.humanVote] = Math.max(0, this.votes[this.humanVote] - 1);
-    this.humanVote = idx;
+    const previous = this.onlineVotes.get(playerId);
+    if (previous === idx) return;
+    if (previous !== undefined) this.votes[previous] = Math.max(0, this.votes[previous] - 1);
+    this.onlineVotes.set(playerId, idx);
     this.votes[idx]++;
+    if (playerId === this.humanId) this.humanVote = idx;
     sfx.vote();
   }
 
@@ -521,7 +594,7 @@ export class Game {
       this.pushNotif(`${p.name.toUpperCase()} LOCKED IN`, this.modeId === "knockout" && atk.valid ? "READY FOR SIMULTANEOUS FIRE" : shown, "info");
     }
     for (let i = 0; i < 12; i++)
-      this.spark(p.x, p.y, p.color, 3 + this.rnd() * 5, 0.4);
+      this.spark(p.x, p.y, p.color, 3 + this.fxRandom() * 5, 0.4);
   }
 
   pushNotif(text: string, sub: string, kind: Notif["kind"]) {
@@ -615,10 +688,11 @@ export class Game {
       this.cam.tx = -4 + k * 30; this.cam.ty = -6 + k * 16; this.cam.tz = 36 - k * 14;
       if (this.introStage === 1) { this.introStage = 2; sfx.introHit(); this.cam.shake = 6; }
     } else if (t < 7.0) {
-      const h = this.players[this.humanId];
+      const h = this.players[this.humanId] ?? this.players.find((p) => p.alive);
+      if (!h) return;
       this.cam.tx = h.x; this.cam.ty = h.y; this.cam.tz = 34;
       if (this.introStage === 2) { this.introStage = 3; sfx.whoosh(); }
-      if (Math.random() < dt * 14) this.confetti(h.x + (this.rnd() - 0.5) * 12, h.y + (this.rnd() - 0.5) * 8);
+      if (Math.random() < dt * 14) this.confetti(h.x + (this.fxRandom() - 0.5) * 12, h.y + (this.fxRandom() - 0.5) * 8);
     } else {
       this.beginRound();
     }
@@ -762,10 +836,10 @@ export class Game {
     const beam = this.createBeam(p, p.attack);
     r.beam = beam; this.beams = [beam];
     r.stage = "fire"; r.t = 0;
-    sfx.launch(1 + (this.rnd() - 0.5) * 0.2);
+    sfx.launch(1 + (this.fxRandom() - 0.5) * 0.2);
     this.cam.shake = 7;
     p.shots++;
-    for (let i = 0; i < 18; i++) this.spark(p.x, p.y, p.color, 5 + this.rnd() * 9, 0.55);
+    for (let i = 0; i < 18; i++) this.spark(p.x, p.y, p.color, 5 + this.fxRandom() * 9, 0.55);
   }
 
   private createBeam(p: P, attack: Attack): Beam {
@@ -946,8 +1020,8 @@ export class Game {
     this.shock(q.x, q.y, "#ffffff", 9, 0.5, 0.55);
     this.shock(q.x, q.y, q.color, 15, 0.85, 0.4);
     this.shock(q.x, q.y, owner.color, 22, 1.25, 0.28);
-    for (let i = 0; i < 90; i++) this.spark(q.x, q.y, i % 4 === 0 ? "#ffffff" : i % 4 === 1 ? owner.color : q.color, 7 + this.rnd() * 26, 1.5);
-    for (let i = 0; i < 26; i++) this.shard(q.x, q.y, i % 2 ? q.color : "#ffffff", 6 + this.rnd() * 13);
+    for (let i = 0; i < 90; i++) this.spark(q.x, q.y, i % 4 === 0 ? "#ffffff" : i % 4 === 1 ? owner.color : q.color, 7 + this.fxRandom() * 26, 1.5);
+    for (let i = 0; i < 26; i++) this.shard(q.x, q.y, i % 2 ? q.color : "#ffffff", 6 + this.fxRandom() * 13);
     for (let i = 0; i < 10; i++) this.ring(q.x, q.y, q.color);
     this.floatText(q.x, q.y + 2.1, "ELIMINATED", "#ff2e63", 40, "700");
     this.floatText(q.x, q.y + 0.7, eq, owner.color, 19, "600");
@@ -981,11 +1055,11 @@ export class Game {
         for (const c of removed) {
           for (let i = 0; i < 5; i++)
             this.particles.push({
-              x: c.x + this.rnd(), y: c.y + this.rnd(),
-              vx: (this.rnd() - 0.5) * 14, vy: (this.rnd() - 0.5) * 14 + 4,
-              life: 0.9, max: 0.9, size: 0.18 + this.rnd() * 0.3,
-              color: pal[Math.floor(this.rnd() * pal.length)], kind: "chunk",
-              rot: this.rnd() * 6, vr: (this.rnd() - 0.5) * 12, grav: 22,
+              x: c.x + this.fxRandom(), y: c.y + this.fxRandom(),
+              vx: (this.fxRandom() - 0.5) * 14, vy: (this.fxRandom() - 0.5) * 14 + 4,
+              life: 0.9, max: 0.9, size: 0.18 + this.fxRandom() * 0.3,
+              color: pal[Math.floor(this.fxRandom() * pal.length)], kind: "chunk",
+              rot: this.fxRandom() * 6, vr: (this.fxRandom() - 0.5) * 12, grav: 22,
             });
         }
         this.floatText(imp.x, imp.y + 1.2, `-${removed.length}`, "#ffffff", 20, "700");
@@ -1006,9 +1080,9 @@ export class Game {
     this.shock(q.x, q.y, q.color, 18, 0.95, 0.4);
     this.shock(q.x, q.y, "#ff2e63", 26, 1.3, 0.26);
     for (let i = 0; i < 80; i++) {
-      this.spark(q.x, q.y, i % 3 === 0 ? "#ffffff" : i % 3 === 1 ? q.color : "#ff2e63", 10 + this.rnd() * 24, 1.5);
+      this.spark(q.x, q.y, i % 3 === 0 ? "#ffffff" : i % 3 === 1 ? q.color : "#ff2e63", 10 + this.fxRandom() * 24, 1.5);
     }
-    for (let i = 0; i < 22; i++) this.shard(q.x, q.y, i % 2 ? q.color : "#ffffff", 8 + this.rnd() * 12);
+    for (let i = 0; i < 22; i++) this.shard(q.x, q.y, i % 2 ? q.color : "#ffffff", 8 + this.fxRandom() * 12);
     for (let i = 0; i < 8; i++) this.ring(q.x, q.y, q.color);
     this.floatText(q.x, q.y + 2.1, "RING OUT", "#ff2e63", 42, "700");
     this.recordKill({
@@ -1106,7 +1180,7 @@ export class Game {
     if (w) {
       this.cam.tx = w.x; this.cam.ty = w.y;
       this.cam.tz = clamp(30 + Math.sin(this.time * 0.5) * 3, 26, 40);
-      if (this.gameoverT < 4 && Math.random() < dt * 30) this.confetti(w.x + (this.rnd() - 0.5) * 26, w.y + 14);
+      if (this.gameoverT < 4 && Math.random() < dt * 30) this.confetti(w.x + (this.fxRandom() - 0.5) * 26, w.y + 14);
     }
     for (const p of this.players) if (!p.alive) p.elimT = Math.max(0, p.elimT - dt);
   }
@@ -1272,18 +1346,18 @@ export class Game {
     this.shockwaves.push({ x, y, r: 0.2, max, life, maxLife: life, color, width });
   }
   shard(x: number, y: number, color: string, spd: number) {
-    const a = this.rnd() * Math.PI * 2;
+    const a = this.fxRandom() * Math.PI * 2;
     this.particles.push({
-      x, y, vx: Math.cos(a) * spd * (0.5 + this.rnd()), vy: Math.sin(a) * spd * (0.5 + this.rnd()),
-      life: 1.6, max: 1.6, size: 0.22 + this.rnd() * 0.42, color, kind: "shard",
-      rot: this.rnd() * 6, vr: (this.rnd() - 0.5) * 22, grav: 9,
+      x, y, vx: Math.cos(a) * spd * (0.5 + this.fxRandom()), vy: Math.sin(a) * spd * (0.5 + this.fxRandom()),
+      life: 1.6, max: 1.6, size: 0.22 + this.fxRandom() * 0.42, color, kind: "shard",
+      rot: this.fxRandom() * 6, vr: (this.fxRandom() - 0.5) * 22, grav: 9,
     });
   }
   spark(x: number, y: number, color: string, spd: number, life: number) {
-    const a = this.rnd() * Math.PI * 2;
+    const a = this.fxRandom() * Math.PI * 2;
     this.particles.push({
-      x, y, vx: Math.cos(a) * spd * (0.4 + this.rnd()), vy: Math.sin(a) * spd * (0.4 + this.rnd()),
-      life, max: life, size: 0.08 + this.rnd() * 0.16, color, kind: "spark",
+      x, y, vx: Math.cos(a) * spd * (0.4 + this.fxRandom()), vy: Math.sin(a) * spd * (0.4 + this.fxRandom()),
+      life, max: life, size: 0.08 + this.fxRandom() * 0.16, color, kind: "spark",
       rot: 0, vr: 0, grav: 3,
     });
   }
@@ -1293,10 +1367,10 @@ export class Game {
   confetti(x: number, y: number) {
     const cols = ["#ff2e63", "#2f6bff", "#93e02f", "#ff7a1a", "#17c3e8", "#ffd23f"];
     this.particles.push({
-      x, y, vx: (this.rnd() - 0.5) * 12, vy: -this.rnd() * 8,
-      life: 3.4, max: 3.4, size: 0.28 + this.rnd() * 0.3,
-      color: cols[Math.floor(this.rnd() * cols.length)], kind: "confetti",
-      rot: this.rnd() * 6, vr: (this.rnd() - 0.5) * 14, grav: 11,
+      x, y, vx: (this.fxRandom() - 0.5) * 12, vy: -this.fxRandom() * 8,
+      life: 3.4, max: 3.4, size: 0.28 + this.fxRandom() * 0.3,
+      color: cols[Math.floor(this.fxRandom() * cols.length)], kind: "confetti",
+      rot: this.fxRandom() * 6, vr: (this.fxRandom() - 0.5) * 14, grav: 11,
     });
   }
   floatText(x: number, y: number, text: string, color: string, size: number, weight: string) {
@@ -1375,7 +1449,7 @@ export class Game {
       resolveIdx: this.res.idx,
       resolveLen: this.res.queue.length,
       players: this.players.map((p) => ({
-        id: p.id, name: p.name, color: p.color, alive: p.alive, isHuman: p.isHuman,
+        id: p.id, name: p.name, color: p.color, alive: p.alive, isHuman: p.isHuman, disconnected: !!p.disconnected,
         locked: p.locked, skipped: p.skipped, lockOrder: p.lockOrder,
         kills: p.kills, hits: p.hits, shots: p.shots, damage: p.damage,
         src: p.locked && p.attack ? (p.attack.valid ? p.attack.src : "") : "",

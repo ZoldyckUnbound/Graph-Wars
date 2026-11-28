@@ -174,7 +174,7 @@ export default function Hud({ snap, onSpectate, onQuit, muted, onToggleMute, onZ
                   </span>
                   <span className="block truncate font-mono text-[9px] tracking-[0.1em] text-white/35">
                     {!p.alive
-                      ? "ELIMINATED"
+                      ? p.disconnected ? "DISCONNECTED · ELIMINATED" : "ELIMINATED"
                       : p.locked
                         ? snap.modeId === "knockout" ? "ARMED" : `LOCKED #${p.lockOrder}`
                         : p.skipped

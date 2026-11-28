@@ -19,8 +19,103 @@ export default function App() {
   const [text, setText] = useState("");
   const [muted, setMuted] = useState(false);
   const [name, setName] = useState("YOU");
+  const [online, setOnline] = useState<{ phase: string; message: string; countdownEndsAt?: number; players?: number } | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const socketRef = useRef<WebSocket | null>(null);
+  const onlineSlotRef = useRef(-1);
+  const onlineMatchRef = useRef(false);
+  const onlineStartedAtRef = useRef<number | null>(null);
+  const serverClockOffsetRef = useRef(0);
+  const onlineTickRef = useRef(0);
+  const pendingActionsRef = useRef<Array<{ at: number; actor: number; action: { type: string; value?: string | number; dir?: 1 | -1 } }>>([]);
+  const finishedSentRef = useRef(false);
 
   const game = gameRef.current;
+
+  const sendOnlineAction = useCallback((action: { type: string; value?: string | number; dir?: 1 | -1 }) => {
+    const socket = socketRef.current;
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify({ type: "action", action }));
+    return true;
+  }, []);
+
+  const joinOnline = useCallback((playerName: string) => {
+    socketRef.current?.close();
+    gameRef.current!.quitToMenu();
+    finishedSentRef.current = false;
+    onlineSlotRef.current = -1;
+    onlineMatchRef.current = false;
+    onlineStartedAtRef.current = null;
+    onlineTickRef.current = 0;
+    pendingActionsRef.current = [];
+    setOnline({ phase: "connecting", message: "Connecting to the multiplayer room…" });
+    setName(playerName.trim().toUpperCase() || "PLAYER");
+    const configured = (import.meta as ImportMeta & { env: { VITE_MULTIPLAYER_URL?: string } }).env.VITE_MULTIPLAYER_URL;
+    const socketUrl = configured || `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/room`;
+    let socket: WebSocket;
+    try {
+      const url = new URL(socketUrl);
+      url.searchParams.set("name", playerName.trim() || "PLAYER");
+      socket = new WebSocket(url);
+    } catch {
+      setOnline({ phase: "offline", message: "Could not connect. Deploy the Cloudflare multiplayer Worker first." });
+      return;
+    }
+    socketRef.current = socket;
+    socket.onmessage = (event) => {
+      let data: { type: string; phase?: string; message?: string; players?: Array<{ id: number; name: string }>; seed?: number; localSlot?: number; spectator?: boolean; startedAt?: number; serverNow?: number; actor?: number; at?: number; action?: { type: string; value?: string | number; dir?: 1 | -1 }; actionLog?: Array<{ at: number; actor: number; action: { type: string; value?: string | number; dir?: 1 | -1 } }>; countdownEndsAt?: number };
+      try { data = JSON.parse(String(event.data)); } catch { return; }
+      if (data.type === "status") {
+        setOnline({ phase: data.phase ?? "waiting", message: data.message ?? "Connected.", countdownEndsAt: data.countdownEndsAt, players: typeof data.players === "number" ? data.players : undefined });
+      } else if (data.type === "match-start" && data.players && typeof data.seed === "number") {
+        const localSlot = data.spectator ? -1 : (data.localSlot ?? -1);
+        onlineSlotRef.current = localSlot;
+        onlineMatchRef.current = true;
+        onlineStartedAtRef.current = data.startedAt ?? Date.now();
+        serverClockOffsetRef.current = (data.serverNow ?? Date.now()) - Date.now();
+        onlineTickRef.current = 0;
+        finishedSentRef.current = false;
+        const g = gameRef.current!;
+        g.startOnlineMatch(data.players, localSlot, data.seed);
+        pendingActionsRef.current = [...(data.actionLog ?? [])].sort((a, b) => a.at - b.at);
+        setOnline({ phase: data.spectator ? "spectating" : "playing", message: data.spectator ? "Match in progress — spectating until the next match." : "Online match started." });
+      } else if (data.type === "action" && typeof data.actor === "number" && data.action) {
+        const event = { at: data.at ?? 0, actor: data.actor, action: data.action };
+        const pending = pendingActionsRef.current;
+        let index = pending.findIndex((item) => item.at > event.at);
+        if (index < 0) index = pending.length;
+        pending.splice(index, 0, event);
+      } else if (data.type === "match-finished") {
+        setOnline({ phase: "finished", message: "Match finished. Queue for another match from the main menu." });
+      }
+    };
+    socket.onerror = () => setOnline((current) => current?.phase === "connecting" ? { phase: "offline", message: "Multiplayer connection failed. Check the Worker deployment and room URL." } : current);
+    socket.onclose = () => {
+      if (socketRef.current !== socket) return;
+      setOnline((current) => current ? { phase: "disconnected", message: "Disconnected from the multiplayer room." } : current);
+    };
+  }, []);
+
+  const leaveOnline = useCallback(() => {
+    const socket = socketRef.current;
+    socketRef.current = null;
+    onlineSlotRef.current = -1;
+    onlineMatchRef.current = false;
+    onlineStartedAtRef.current = null;
+    onlineTickRef.current = 0;
+    pendingActionsRef.current = [];
+    setOnline(null);
+    if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setSecondsLeft(online?.countdownEndsAt ? Math.max(0, Math.ceil((online.countdownEndsAt - Date.now()) / 1000)) : 0);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [online?.countdownEndsAt]);
+
+  useEffect(() => () => socketRef.current?.close(), []);
 
   /* ---------------- main loop ---------------- */
   useEffect(() => {
@@ -37,7 +132,8 @@ export default function App() {
       const g = gameRef.current!;
       const elapsed = Math.max(0, (now - last) / 1000);
       const timed = g.phase === "setup" || g.phase === "votemap" || g.phase === "votemode";
-      const dt = Math.min(timed ? 60 : 0.1, elapsed);
+      const onlineClocked = onlineMatchRef.current && onlineStartedAtRef.current !== null;
+      const dt = Math.min(timed || onlineClocked ? 60 : 0.1, elapsed);
       last = now;
       const cw = wrapRef.current?.clientWidth ?? canvas.clientWidth;
       const ch = wrapRef.current?.clientHeight ?? canvas.clientHeight;
@@ -50,7 +146,24 @@ export default function App() {
         ? { top: 76, bottom: Math.min(ch * 0.65, consoleHeight + 12), left: cw >= 1100 ? 238 : 16, right: cw >= 1100 ? 348 : 16 }
         : { top: 0, bottom: 0, left: 0, right: 0 };
       if (g.mapFitted && inMatch) { g.cam.tx = 0; g.cam.ty = 0; g.cam.tz = g.fitZoom(); }
-      g.update(dt);
+      if (onlineClocked) {
+        const serverNow = Date.now() + serverClockOffsetRef.current;
+        const targetTick = Math.max(0, Math.floor((serverNow - onlineStartedAtRef.current!) / 25));
+        let steps = 0;
+        while (onlineTickRef.current < targetTick && steps < 120) {
+          const nextTime = (onlineTickRef.current + 1) * 25;
+          const pending = pendingActionsRef.current;
+          while (pending.length && pending[0].at <= nextTime) {
+            const action = pending.shift()!;
+            g.applyOnlineAction(action.actor, action.action);
+          }
+          g.update(0.025);
+          onlineTickRef.current++;
+          steps++;
+        }
+      } else {
+        g.update(dt);
+      }
       if (g.phase === "menu") drawMenuBackdrop(canvas, g.time);
       else renderer.draw(g, Math.min(dt, 0.05));
       acc += dt;
@@ -104,6 +217,15 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roundKey]);
+
+  useEffect(() => {
+    if (snap?.phase !== "gameover" || onlineSlotRef.current < 0 || finishedSentRef.current) return;
+    const socket = socketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) {
+      finishedSentRef.current = true;
+      socket.send(JSON.stringify({ type: "match-finished" }));
+    }
+  }, [snap?.phase]);
 
   /* ---------------- pointer: drag pans, click pins, wheel zooms ---------------- */
   const drag = useRef<{ x: number; y: number; startX: number; startY: number; id: number; moved: boolean } | null>(null);
@@ -163,12 +285,13 @@ export default function App() {
 
   /* ---------------- actions ---------------- */
   const startMatch = useCallback((n: string) => {
+    leaveOnline();
     audio.unlock();
     sfx.click();
     setName(n.trim() || "YOU");
     setText("");
     gameRef.current!.startMatch(n);
-  }, []);
+  }, [leaveOnline]);
 
   const toggleMute = useCallback(() => {
     audio.unlock();
@@ -180,15 +303,31 @@ export default function App() {
     gameRef.current!.setSrc(v);
   }, []);
   const onDir = useCallback((d: 1 | -1) => gameRef.current!.setDir(d), []);
-  const onLock = useCallback(() => gameRef.current!.humanLock(), []);
-  const onUnlock = useCallback(() => gameRef.current!.humanUnlock(), []);
-  const onSkip = useCallback(() => gameRef.current!.humanSkip(), []);
-  const onVote = useCallback((i: number) => gameRef.current!.castVote(i), []);
+  const onLock = useCallback(() => {
+    const g = gameRef.current!;
+    if (onlineSlotRef.current >= 0 && g.humanSrc.trim()) {
+      if (sendOnlineAction({ type: "lock", value: g.humanSrc, dir: g.humanDir })) return;
+    }
+    g.humanLock();
+  }, [sendOnlineAction]);
+  const onUnlock = useCallback(() => {
+    if (onlineSlotRef.current >= 0 && sendOnlineAction({ type: "unlock" })) return;
+    gameRef.current!.humanUnlock();
+  }, [sendOnlineAction]);
+  const onSkip = useCallback(() => {
+    if (onlineSlotRef.current >= 0 && sendOnlineAction({ type: "skip" })) return;
+    gameRef.current!.humanSkip();
+  }, [sendOnlineAction]);
+  const onVote = useCallback((i: number) => {
+    if (onlineSlotRef.current >= 0 && sendOnlineAction({ type: "vote", value: i })) return;
+    gameRef.current!.castVote(i);
+  }, [sendOnlineAction]);
   const onQuit = useCallback(() => {
     sfx.back();
+    leaveOnline();
     gameRef.current!.quitToMenu();
     setText("");
-  }, []);
+  }, [leaveOnline]);
 
   const phase = snap?.phase ?? "menu";
 
@@ -219,7 +358,7 @@ export default function App() {
         />
       )}
 
-      {snap && (phase === "setup" || phase === "resolve") && (
+      {snap && game.humanId >= 0 && (phase === "setup" || phase === "resolve") && (
         <EquationBar
           snap={snap}
           text={text}
@@ -232,12 +371,37 @@ export default function App() {
         />
       )}
 
-      {snap && phase.startsWith("vote") && <Vote snap={snap} onVote={onVote} />}
+      {snap && game.humanId >= 0 && phase.startsWith("vote") && <Vote snap={snap} onVote={onVote} />}
       {snap && phase === "intro" && <IntroOverlay snap={snap} onSkip={() => game.skipIntro()} />}
       {snap && phase === "gameover" && (
         <WinnerOverlay snap={snap} onSkip={() => {}} onRematch={() => startMatch(name)} onMenu={onQuit} />
       )}
-      {phase === "menu" && <Menu onPlay={startMatch} muted={muted} onToggleMute={toggleMute} />}
+      {phase === "menu" && <Menu onPlay={startMatch} onMultiplayer={joinOnline} muted={muted} onToggleMute={toggleMute} />}
+
+      {online && !["playing", "spectating", "finished"].includes(online.phase) && (
+        <div className="pointer-events-auto absolute bottom-5 left-1/2 z-40 w-[min(92vw,520px)] -translate-x-1/2 border border-aqua/35 bg-ink-900/95 p-4 shadow-2xl">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="font-mono text-[10px] tracking-[0.3em] text-aqua">ONLINE MATCHMAKING · {online.phase.toUpperCase()}</div>
+              <p className="mt-1 font-ui text-sm text-paper">{online.message}</p>
+              {online.phase === "countdown" && <div className="mt-2 font-display text-3xl leading-none text-gold">MATCH STARTS IN {secondsLeft}s</div>}
+              {typeof online.players === "number" && <div className="mt-1 font-mono text-[10px] tracking-widest text-white/35">LOBBY {online.players}/8 · MORE PLAYERS CAN JOIN BEFORE THE TIMER ENDS</div>}
+            </div>
+            <button onClick={leaveOnline} className="border border-white/20 px-3 py-1.5 font-mono text-[10px] tracking-widest text-white/55 hover:border-rose/60 hover:text-rose">CANCEL</button>
+          </div>
+        </div>
+      )}
+      {online && ["playing", "spectating"].includes(online.phase) && (
+        <div className="pointer-events-none absolute right-3 top-[62px] z-20 border border-aqua/35 bg-ink-900/85 px-3 py-1.5">
+          <span className="font-mono text-[9px] tracking-[0.2em] text-aqua">◉ ONLINE · {online.phase === "spectating" ? "SPECTATING" : "CONNECTED"}</span>
+        </div>
+      )}
+      {online?.phase === "finished" && (
+        <div className="pointer-events-auto absolute bottom-4 left-1/2 z-40 -translate-x-1/2 border border-gold/40 bg-ink-900/95 px-4 py-3 text-center">
+          <span className="font-mono text-xs text-gold">{online.message}</span>
+          <button onClick={leaveOnline} className="ml-4 border border-white/20 px-3 py-1 font-mono text-[10px] text-white/60">CLOSE</button>
+        </div>
+      )}
 
       {/* corner signature */}
       {phase !== "menu" && (

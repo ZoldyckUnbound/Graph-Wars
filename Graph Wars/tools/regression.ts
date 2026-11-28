@@ -44,6 +44,23 @@ function until(g: Game, predicate: () => boolean, max = 6000) {
   assert.ok(predicate(), `State stalled in ${g.phase}/${g.res.stage}`);
 }
 
+test("online match seeds create the same eight-player roster, votes relay per player, and disconnects kill", () => {
+  const roster = [{ name: "ALPHA" }, { name: "BETA" }, { name: "GAMMA" }];
+  const a = new Game(), b = new Game();
+  a.startOnlineMatch(roster, 0, 77123);
+  b.startOnlineMatch(roster, 2, 77123);
+  assert.equal(a.players.length, 8);
+  assert.deepEqual(a.players.map((p) => [p.name, p.color, p.tier]), b.players.map((p) => [p.name, p.color, p.tier]));
+  a.applyOnlineAction(1, { type: "vote", value: 1 });
+  b.applyOnlineAction(1, { type: "vote", value: 1 });
+  a.applyOnlineAction(1, { type: "vote", value: 2 });
+  b.applyOnlineAction(1, { type: "vote", value: 2 });
+  assert.deepEqual(a.votes, b.votes);
+  a.applyOnlineAction(1, { type: "disconnect" });
+  assert.equal(a.players[1].alive, false);
+  assert.equal(a.players[1].disconnected, true);
+});
+
 test("obstacles are hit at their actual coordinates, not their mirrored coordinates", () => {
   const grid = new BlockGrid(); grid.set(6, 4, 1);
   const a = computeAttack("y=0", 1, { x: 0, y: 4.5 }, grid);

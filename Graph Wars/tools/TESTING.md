@@ -1,7 +1,6 @@
 # Graph Wars Regression Checks
 
-The game remains a browser-local match against bots. These checks exercise that
-engine and the actual canvas UI; they do not certify networked multiplayer.
+The engine regression suite still covers the unchanged single-player mode. A separate Worker smoke test checks the multiplayer waiting/countdown queue; it does not certify combat synchronization under real-world latency.
 
 ## Run
 
@@ -11,6 +10,9 @@ npx esbuild tools/regression.ts --bundle --platform=node --format=esm --outfile=
 node /tmp/graph-wars-regression.mjs
 npx playwright install --with-deps chromium
 node tools/browser-regression.mjs
+npm run worker:dev
+# In another terminal, from this directory:
+node tools/multiplayer-smoke.mjs
 npm run build
 ```
 
@@ -19,7 +21,7 @@ are written to `artifacts/classic-verified.png` and `artifacts/mobile-verified.p
 
 ## Coverage
 
-- 82 engine checks, including 32 full matches spanning all four maps and modes.
+- 95 engine checks, including 32 full matches spanning all four maps and modes, plus an online roster/vote/disconnect check.
 - 96 seeded spawn layouts, checking spacing, cover clearance, and hazard avoidance.
 - Exact collision contact, partial travelled segments, near misses, destructible
   cover, and shots arriving after another shot has already destroyed an obstacle.

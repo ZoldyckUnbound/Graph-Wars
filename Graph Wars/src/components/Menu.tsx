@@ -4,6 +4,7 @@ import { MAPS } from "@/game/core";
 
 interface Props {
   onPlay: (name: string) => void;
+  onMultiplayer: (name: string) => void;
   muted: boolean;
   onToggleMute: () => void;
 }
@@ -15,7 +16,7 @@ const EXAMPLES = [
   { eq: "y = 0.05x^3", note: "late-blooming sweep" },
 ];
 
-export default function Menu({ onPlay, muted, onToggleMute }: Props) {
+export default function Menu({ onPlay, onMultiplayer, muted, onToggleMute }: Props) {
   const [name, setName] = useState("YOU");
   const [tab, setTab] = useState(0);
 
@@ -78,10 +79,16 @@ export default function Menu({ onPlay, muted, onToggleMute }: Props) {
               </div>
               <button
                 onClick={() => onPlay(name)}
-                className="group relative overflow-hidden bg-ember px-10 py-4 font-display text-xl tracking-wide text-ink-900 clip-btn transition-transform duration-150 hover:scale-[1.03] active:scale-95"
+                className="group relative overflow-hidden bg-ember px-8 py-4 font-display text-xl tracking-wide text-ink-900 clip-btn transition-transform duration-150 hover:scale-[1.03] active:scale-95"
               >
                 <span className="absolute inset-y-0 -left-1/3 w-1/3 skew-x-[-20deg] bg-white/40 anim-sweep" />
-                ENTER MATCH →
+                SOLO MATCH →
+              </button>
+              <button
+                onClick={() => onMultiplayer(name)}
+                className="border border-aqua/55 bg-aqua/10 px-7 py-4 font-display text-lg tracking-wide text-aqua clip-btn transition hover:bg-aqua/20 active:scale-95"
+              >
+                ONLINE QUEUE ◉
               </button>
             </div>
 
