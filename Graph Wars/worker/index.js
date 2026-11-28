@@ -106,9 +106,10 @@ export class MatchRoom {
     try { message = JSON.parse(String(raw)); } catch { return; }
     if (message.type === "action" && this.phase === "playing" && player.gameId >= 0 && this.lobby.includes(player)) {
       const action = message.action;
-      if (!action || !["vote", "lock", "unlock", "skip"].includes(action.type)) return;
+      if (!action || !["vote", "draft", "direction", "lock", "unlock", "skip"].includes(action.type)) return;
       if (action.type === "vote" && !Number.isInteger(action.value)) return;
-      if (action.type === "lock" && (typeof action.value !== "string" || action.value.length > 1024 || ![1, -1].includes(action.dir))) return;
+      if ((action.type === "draft" || action.type === "lock") && (typeof action.value !== "string" || action.value.length > 1024)) return;
+      if ((action.type === "direction" || action.type === "lock") && ![1, -1].includes(action.dir)) return;
       const event = { type: "action", actor: player.gameId, action, at: Date.now() - this.match.startedAt };
       this.match.actionLog.push(event);
       this.broadcast(event);

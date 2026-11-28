@@ -301,8 +301,12 @@ export default function App() {
   const onText = useCallback((v: string) => {
     setText(v);
     gameRef.current!.setSrc(v);
-  }, []);
-  const onDir = useCallback((d: 1 | -1) => gameRef.current!.setDir(d), []);
+    if (onlineSlotRef.current >= 0) sendOnlineAction({ type: "draft", value: v.slice(0, 1024) });
+  }, [sendOnlineAction]);
+  const onDir = useCallback((d: 1 | -1) => {
+    gameRef.current!.setDir(d);
+    if (onlineSlotRef.current >= 0) sendOnlineAction({ type: "direction", dir: d });
+  }, [sendOnlineAction]);
   const onLock = useCallback(() => {
     const g = gameRef.current!;
     if (onlineSlotRef.current >= 0 && g.humanSrc.trim()) {

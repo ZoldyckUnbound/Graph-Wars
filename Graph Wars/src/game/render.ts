@@ -526,7 +526,7 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(p.x, p.y, r * 1.5, 0, 7); ctx.fill();
       }
       // aim side indicator for the human
-      if (p.isHuman && g.phase === "setup") {
+      if (p.id === g.humanId && g.phase === "setup") {
         const d = g.humanDir;
         ctx.save();
         ctx.translate(p.x, p.y);
@@ -634,7 +634,7 @@ export class Renderer {
     for (const p of g.players) {
       const s = g.worldToScreen(p.x, p.y);
       if (s.x < -200 || s.x > g.view.w + 200 || s.y < -120 || s.y > g.view.h + 120) continue;
-      const isYou = p.isHuman;
+      const isYou = p.id === g.humanId;
       // name plate
       ctx.save();
       ctx.textAlign = "center";

@@ -293,6 +293,14 @@ export class Game {
       this.applyVote(playerId, Number(action.value));
       return;
     }
+    if (action.type === "draft" && this.phase === "setup" && !player.locked && !player.skipped && typeof action.value === "string") {
+      player.src = action.value.slice(0, 1024);
+      return;
+    }
+    if (action.type === "direction" && this.phase === "setup" && !player.locked && !player.skipped && (action.dir === 1 || action.dir === -1)) {
+      player.dir = action.dir;
+      return;
+    }
     if (action.type === "lock" && typeof action.value === "string" && (action.dir === 1 || action.dir === -1)) {
       this.applyLock(player, action.value.slice(0, 1024), action.dir);
     } else if (action.type === "unlock" && this.phase === "setup" && player.locked) {
@@ -429,7 +437,7 @@ export class Game {
       p.planned = null; p.planAt = 0; p.vx = 0; p.vy = 0;
       this.world!.grid.clear(p.x, p.y, PLAYER_R + 0.35);
     });
-    this.spectateId = this.players.find((p) => !p.isHuman && p.alive)?.id ?? -1;
+    this.spectateId = this.players.find((p) => p.id !== this.humanId && p.alive)?.id ?? -1;
   }
 
   private beginIntro() {
@@ -585,7 +593,7 @@ export class Game {
     p.locked = true; p.skipped = false;
     p.lockOrder = ++this.lockSeq;
     p.lockPulse = 1;
-    if (p.isHuman) {
+    if (p.id === this.humanId) {
       sfx.lock();
       this.pushNotif(`LOCKED IN · POSITION #${p.lockOrder}`, atk.valid ? atk.effective : "Undefined", "good");
     } else {
@@ -757,9 +765,10 @@ export class Game {
     for (const p of this.players) {
       if (!p.alive || p.locked || p.skipped) continue;
       if (p.isHuman) {
-        const src = this.humanSrc.trim();
+        const src = p.id === this.humanId ? this.humanSrc.trim() : p.src.trim();
+        const dir = p.id === this.humanId ? this.humanDir : p.dir;
         if (!src) { p.skipped = true; continue; }
-        this.applyLock(p, src, this.humanDir);
+        this.applyLock(p, src, dir);
         this.pushNotif("BUZZER - AUTO-SUBMITTED", p.attack?.valid ? "QUEUED AFTER LOCKED SHOTS" : "Undefined", "bad");
         auto++;
         continue;
@@ -820,9 +829,9 @@ export class Game {
     } else {
       r.banner = {
         name: p.name, eq: atk.effective || atk.src, color: p.color,
-        tag: FAMILY_LABEL[atk.family] + (p.isHuman ? " · YOU" : ""),
+        tag: FAMILY_LABEL[atk.family] + (p.id === this.humanId ? " · YOU" : ""),
       };
-      if (!p.isHuman) this.pushNotif(`${p.name.toUpperCase()} SUBMITTED`, atk.effective || atk.src, "info");
+      if (p.id !== this.humanId) this.pushNotif(`${p.name.toUpperCase()} SUBMITTED`, atk.effective || atk.src, "info");
     }
   }
 
@@ -1031,11 +1040,11 @@ export class Game {
       victim: q.name, victimColor: q.color,
       eq, family: FAMILY_LABEL[b.atk.family] ?? "", round: this.round, kind: "graph",
     });
-    if (q.isHuman) {
+    if (q.id === this.humanId) {
       this.pushNotif("YOU ARE OUT", "SPECTATING UNTIL A WINNER IS DECIDED", "bad");
-      this.spectateId = this.players.find((p) => p.alive && !p.isHuman)?.id ?? -1;
+      this.spectateId = this.players.find((p) => p.alive && p.id !== this.humanId)?.id ?? -1;
       sfx.defeat();
-    } else if (owner.isHuman) {
+    } else if (owner.id === this.humanId) {
       this.pushNotif("ELIMINATION CONFIRMED", `${q.name.toUpperCase()} · ${eq}`, "good");
     }
   }
@@ -1090,9 +1099,9 @@ export class Game {
       victim: q.name, victimColor: q.color,
       eq: "KNOCKED OUT OF BOUNDS", family: "RING OUT", round: this.round, kind: "ringout",
     });
-    if (q.isHuman) {
+    if (q.id === this.humanId) {
       this.pushNotif("YOU ARE OUT", "SPECTATING UNTIL A WINNER IS DECIDED", "bad");
-      this.spectateId = this.players.find((pl) => pl.alive && !pl.isHuman)?.id ?? -1;
+      this.spectateId = this.players.find((pl) => pl.alive && pl.id !== this.humanId)?.id ?? -1;
       sfx.defeat();
     } else {
       this.pushNotif(`${q.name.toUpperCase()} KNOCKED OUT`, "LEFT THE ARENA", "kill");
@@ -1168,7 +1177,7 @@ export class Game {
     this.gameoverT = 0;
     if (w) {
       this.pushNotif("WINNER", `${w.name.toUpperCase()} TAKES THE MATCH`, "good");
-      if (w.isHuman) sfx.victory(); else sfx.defeat();
+      if (w.id === this.humanId) sfx.victory(); else sfx.defeat();
     } else this.pushNotif("MATCH DRAW", this.resultReason, "info");
   }
 
@@ -1449,7 +1458,8 @@ export class Game {
       resolveIdx: this.res.idx,
       resolveLen: this.res.queue.length,
       players: this.players.map((p) => ({
-        id: p.id, name: p.name, color: p.color, alive: p.alive, isHuman: p.isHuman, disconnected: !!p.disconnected,
+        id: p.id, name: p.name, color: p.color, alive: p.alive, isHuman: p.isHuman,
+        isLocal: p.id === this.humanId, disconnected: !!p.disconnected,
         locked: p.locked, skipped: p.skipped, lockOrder: p.lockOrder,
         kills: p.kills, hits: p.hits, shots: p.shots, damage: p.damage,
         src: p.locked && p.attack ? (p.attack.valid ? p.attack.src : "") : "",

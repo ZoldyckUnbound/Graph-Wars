@@ -48,10 +48,10 @@ export function IntroOverlay({ snap, onSkip }: { snap: Snap; onSkip: () => void 
               <span
                 key={p.id}
                 className="anim-rise flex items-center gap-2 border bg-ink-900/85 px-3 py-1.5"
-                style={{ borderColor: p.isHuman ? p.color : "rgba(255,255,255,0.14)", animationDelay: `${i * 55}ms` }}
+                style={{ borderColor: p.isLocal ? p.color : "rgba(255,255,255,0.14)", animationDelay: `${i * 55}ms` }}
               >
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} />
-                <span className={`font-ui text-[13px] font-semibold tracking-wide ${p.isHuman ? "text-gold" : "text-paper"}`}>{p.name}</span>
+                <span className={`font-ui text-[13px] font-semibold tracking-wide ${p.isLocal ? "text-gold" : "text-paper"}`}>{p.name}</span>
                 <span className="font-mono text-[9px] tracking-[0.14em] text-white/28">HIDDEN SKILL</span>
               </span>
             ))}
@@ -77,8 +77,8 @@ export function WinnerOverlay({ snap, onRematch, onMenu }: Props) {
     return (b.alive ? 1 : 0) - (a.alive ? 1 : 0)
       || b.kills - a.kills || b.hits - a.hits || a.id - b.id;
   });
-  const humanRank = standings.findIndex((p) => p.isHuman) + 1;
-  const humanWon = w?.isHuman;
+  const localRank = standings.findIndex((p) => p.isLocal) + 1;
+  const localWon = w?.isLocal;
   if (!w) return (
     <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink-900/80 px-5 backdrop-blur-sm">
       <section className="w-full max-w-xl border border-white/15 bg-ink-800 p-7 clip-panel">
@@ -126,8 +126,8 @@ export function WinnerOverlay({ snap, onRematch, onMenu }: Props) {
               color="#93e02f"
             />
           </div>
-          <div className="mt-4 font-mono text-[11px] tracking-[0.2em]" style={{ color: humanWon ? "#ffd23f" : "#ff7a1a" }}>
-            {humanWon ? "◈ VICTORY — YOUR CURVES WERE UNAVOIDABLE" : `YOU FINISHED #${humanRank} OF ${snap.total}`}
+          <div className="mt-4 font-mono text-[11px] tracking-[0.2em]" style={{ color: localWon ? "#ffd23f" : localRank ? "#ff7a1a" : "#17c3e8" }}>
+            {localWon ? "◈ VICTORY — YOUR CURVES WERE UNAVOIDABLE" : localRank ? `YOU FINISHED #${localRank} OF ${snap.total}` : "SPECTATOR · MATCH COMPLETE"}
           </div>
         </div>
 
@@ -142,7 +142,7 @@ export function WinnerOverlay({ snap, onRematch, onMenu }: Props) {
                   style={{ borderColor: p.color, animationDelay: `${i * 45}ms` }}
                 >
                   <span className="w-5 font-display text-[15px] text-white/45">{i + 1}</span>
-                  <span className={`flex-1 truncate font-ui text-[13.5px] font-semibold ${p.isHuman ? "text-gold" : "text-paper"}`}>
+                  <span className={`flex-1 truncate font-ui text-[13.5px] font-semibold ${p.isLocal ? "text-gold" : "text-paper"}`}>
                     {p.name}
                   </span>
                   <span className="font-mono text-[10px] tracking-[0.14em] text-white/35">

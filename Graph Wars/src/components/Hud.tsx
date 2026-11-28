@@ -168,9 +168,9 @@ export default function Hud({ snap, onSpectate, onQuit, muted, onToggleMute, onZ
                   {!p.alive && <span className="font-mono text-[9px] text-white/70">✕</span>}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className={`block truncate font-ui text-[12.5px] font-semibold leading-tight ${p.isHuman ? "text-gold" : "text-paper"}`}>
+                  <span className={`block truncate font-ui text-[12.5px] font-semibold leading-tight ${p.isLocal ? "text-gold" : "text-paper"}`}>
                     {p.name}
-                    {p.isHuman && !p.alive ? " (YOU)" : ""}
+                    {p.isLocal && !p.alive ? " (YOU)" : ""}
                   </span>
                   <span className="block truncate font-mono text-[9px] tracking-[0.1em] text-white/35">
                     {!p.alive
